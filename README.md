@@ -61,21 +61,30 @@ Labels：
 | `team` | `f2e` | 可被指派為 reviewer 的 team slug |
 | `passed-probation-team` | `f2e_passed_probation` | 已通過試用期成員的 team slug |
 | `senior-team` | `f2e_senior` | 資深成員的 team slug |
-| `exclude-paths` | `*/swaggerTypescriptApi/**`、`*/mCoreUI/**` | 計算變更行數時排除的路徑，一行一個 git pathspec glob |
+| `exclude-paths` | 無 | 計算變更行數與檔案數時，除了內建清單外要再排除的路徑，一行一個 git pathspec |
 | `dry-run` | `false` | 只在 log 印出挑選結果，不實際指派 |
 
 Organization 取自呼叫端 repo 的 owner。PR 作者與 `CODEOWNERS` 中符合變更檔案的個人帳號不會被選到。
 
-人數依變更行數與檔案數決定，且不會超過可指派的人數：
+人數依變更行數與檔案數決定，由上而下第一個符合的生效：
 
-| 變更行數 | 變更檔案數 | Reviewer 人數 |
+| 變更行數 | 變更檔案數 | Reviewer 總人數 |
 | --- | --- | --- |
 | ≤ 50 | ≤ 3 | 1 |
-| ≤ 200 | ≤ 10 | 2 |
-| ≤ 500 | 不限 | 3 |
-| 其他 | | 4 |
+| ≤ 500 | 不限 | 2 |
+| 其他 | | 3 |
 
-2 人以上時至少包含一位已通過試用期的成員，3 人以上時至少再包含一位資深成員，其餘名額隨機挑選。
+總人數包含 GitHub 依 `CODEOWNERS` 自動指派的人（作者本人除外），workflow 只補足差額，且不會超過可指派的人數。例如 `CODEOWNERS` 是 `* @alice` 時，別人開的小 PR 只由 alice review，不會再指派其他人。
+
+總人數 2 人以上時至少包含一位已通過試用期的成員，3 人以上時至少再包含一位資深成員，code owner 符合資格也算；其餘名額隨機挑選。
+
+以下檔案不論在哪一層目錄，都不計入變更行數與檔案數：
+
+- `pnpm-lock.yaml`、`package-lock.json`、`yarn.lock`
+- `CHANGELOG.md`、`.release-please-manifest.json`
+- `swaggerTypescriptApi/`、`mCoreUI/`、`aiDocloop/` 底下的檔案
+
+`exclude-paths` 會加在這份清單之後，不會取代它。其中 `*/foo/**` 不會比對到 repo 根目錄的 `foo/`，要排除根目錄請寫 `foo/**`。
 
 覆寫 input 的寫法：
 
