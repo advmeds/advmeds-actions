@@ -52,7 +52,7 @@ Lint 工具只檢查 PR 相對於 base branch 有變更的檔案，而且只有�
 Labels：
 
 - `run-tests`：貼上後不等 approve 直接執行；每次執行結束都會移除。
-- `✅state: waiting update`：所有檢查通過後加上。
+- `✅state: waiting update`：檢查開始時移除，所有檢查通過後才加回。
 
 ### assign-reviewers
 
