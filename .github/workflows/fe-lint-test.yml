@@ -48,6 +48,22 @@ jobs:
     env:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
+      # 先拿掉上一次通過留下的 label，避免檢查還在跑或失敗時被誤認為可以合併
+      - name: Remove waiting update label
+        uses: actions/github-script@v7
+        with:
+          script: |
+            try {
+              await github.rest.issues.removeLabel({
+                ...context.repo,
+                issue_number: context.issue.number,
+                name: '✅state: waiting update',
+              })
+            } catch (error) {
+              // 第一次執行或上次沒通過時，PR 上本來就沒有這個 label
+              if (error.status !== 404) core.warning(`Failed to remove label: ${error.message}`)
+            }
+
       - uses: actions/checkout@v4
         with:
           # 要有 base branch 的歷史才能做三點 diff
