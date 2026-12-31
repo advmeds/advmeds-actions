@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.3](https://github.com/advmeds/advmeds-actions/compare/v1.1.2...v1.1.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* [Actions][FE Lint Test] - 檢查開始時先移除 waiting update label ([#12](https://github.com/advmeds/advmeds-actions/issues/12)) ([34bf847](https://github.com/advmeds/advmeds-actions/commit/34bf847000c4f0bb33cf3ae14c4e425859c28239))
+
 ## [1.1.2](https://github.com/advmeds/advmeds-actions/compare/v1.1.1...v1.1.2) (2026-11-27)
 
 
