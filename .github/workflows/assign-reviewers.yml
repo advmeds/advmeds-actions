@@ -16,11 +16,9 @@ on:
         type: string
         default: f2e_senior
       exclude-paths:
-        description: 計算變更行數時要排除的路徑，一行一個 git pathspec glob
+        description: 計算變更行數與檔案數時，除了內建清單外要再排除的路徑，一行一個 git pathspec
         type: string
-        default: |
-          */swaggerTypescriptApi/**
-          */mCoreUI/**
+        default: ''
       dry-run:
         description: 只在 log 印出挑選結果，不實際指派
         type: boolean
@@ -50,20 +48,32 @@ jobs:
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
-          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        # test/assign-reviewers.test.mjs 會把這一步抽出來，在暫存的 git repo 執行
         run: |
+          # 所有 repo 都不必逐行 review 的產生檔；glob 的 **/ 也會比對到 repo 根目錄
+          pathspecs=(
+            ':(exclude,glob)**/pnpm-lock.yaml'
+            ':(exclude,glob)**/package-lock.json'
+            ':(exclude,glob)**/yarn.lock'
+            ':(exclude,glob)**/CHANGELOG.md'
+            ':(exclude,glob)**/.release-please-manifest.json'
+            ':(exclude,glob)**/swaggerTypescriptApi/**'
+            ':(exclude,glob)**/mCoreUI/**'
+            ':(exclude,glob)**/aiDocloop/**'
+          )
+
           mapfile -t excluded < <(sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' <<< "$EXCLUDE_PATHS")
-          pathspecs=()
           for pattern in "${excluded[@]}"; do
             pathspecs+=(":(exclude)$pattern")
           done
 
-          # binary 檔的 numstat 是 "-"，awk 會當成 0
-          total_lines=$(git diff --numstat "origin/$BASE_REF...HEAD" -- "${pathspecs[@]}" | awk '{ total += $1 + $2 } END { print total + 0 }')
+          # numstat 一個檔案一行；binary 檔的行數是 "-"，awk 會當成 0
+          size=$(git diff --numstat "origin/$BASE_REF...HEAD" -- "${pathspecs[@]}" | awk '{ total += $1 + $2 } END { print total + 0, NR }')
+          read -r total_lines changed_files <<< "$size"
 
-          echo "Changed lines: $total_lines, changed files: $CHANGED_FILES"
+          echo "Changed lines: $total_lines, changed files: $changed_files"
           echo "total-lines=$total_lines" >> "$GITHUB_OUTPUT"
-          echo "changed-files=$CHANGED_FILES" >> "$GITHUB_OUTPUT"
+          echo "changed-files=$changed_files" >> "$GITHUB_OUTPUT"
 
       - name: Get code owners
         id: codeowners
@@ -147,30 +157,34 @@ jobs:
             def listed($logins): ascii_downcase as $login | any($logins[]; ascii_downcase == $login);
             def assignable: map(select(listed($owners + [$author]) | not));
 
-            # 由上而下第一個符合的生效
+            # 由上而下第一個符合的生效；reviewers 是含 code owner 的總人數
             [
               { lines: 50,       files: 3,        reviewers: 1 },
-              { lines: 200,      files: 10,       reviewers: 2 },
-              { lines: 500,      files: infinite, reviewers: 3 },
-              { lines: infinite, files: infinite, reviewers: 4 }
+              { lines: 500,      files: infinite, reviewers: 2 },
+              { lines: infinite, files: infinite, reviewers: 3 }
             ] as $tiers
 
             | ($team | assignable) as $available
             | first($tiers[] | select($lines <= .lines and $files <= .files) | .reviewers) as $wanted
-            | ([$wanted, ($available | length)] | min) as $count
+            # code owner 由 GitHub 自動指派，先佔掉名額；作者自己是 code owner 時不會被指派，所以不算
+            | ($owners | map(select(listed([$author]) | not))) as $ownerSeats
+            | ([([$wanted - ($ownerSeats | length), 0] | max), ($available | length)] | min) as $count
 
-            # 保障名額照 team 原本的順序取第一位，其餘名額才用洗牌結果
-            | (if $count >= 2 then [first($available[] | select(listed($probation)))] else [] end) as $probationSeat
-            | (if $count >= 3 then [first($available[] | select(listed($senior) and (listed($probationSeat) | not)))] else [] end) as $seniorSeat
+            # 保障名額看總人數，code owner 已符合資格就不再保留；照 team 原本的順序取第一位，其餘名額才用洗牌結果
+            | def reserved($minimum; $qualified): $wanted >= $minimum and (any($ownerSeats[]; listed($qualified)) | not);
+              (if reserved(2; $probation) then [first($available[] | select(listed($probation)))] else [] end) as $probationSeat
+            | (if reserved(3; $senior) then [first($available[] | select(listed($senior) and (listed($probationSeat) | not)))] else [] end) as $seniorSeat
             | ($probationSeat + $seniorSeat) as $guaranteed
 
             | {
+                owners: $ownerSeats,
                 available: $available,
                 count: $count,
                 selected: ($guaranteed + (($shuffled | assignable) - $guaranteed))[:$count]
               }
           ')
 
+          echo "Code owners counted as reviewers: $(jq -r '.owners | join(" ")' <<< "$result")"
           echo "Available reviewers: $(jq -r '.available | join(" ")' <<< "$result")"
           echo "Reviewer count: $(jq -r '.count' <<< "$result")"
           echo "Selected reviewers: $(jq -r '.selected | join(" ")' <<< "$result")"
